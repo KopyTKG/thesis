@@ -97,6 +97,21 @@ same group. Three lessons on the way:
 3. **Guest processes do not survive the cluster shutdown.** The VMs are powered off and booted again, so listeners and
    servers started by hand are gone (the upstream's web server had to be restarted); DHCP leases on clients too.
 
+### Can a tenant undo the uplink group? (2026-12-17)
+
+For a router started by a tenant, the policy has to sit on the uplink network, not on the router's NIC. Tried with an
+admin-owned uplink network whose forced group has no inbound rules and a tenant (bob) who owns VMs on it:
+
+- A network created with `SECURITY_GROUPS="101"` is stored as `0,101`: OpenNebula appends the default allow-all group
+  on creation, so group 0 has to be removed afterwards (the same step as on `shared_net`).
+- The forced group needs USE permission for the tenants, otherwise they cannot create any VM on the network.
+- **A tenant could reopen the network for its own VM** by adding group 0 to its NIC (`SECURITY_GROUPS="0"`): groups on
+  a NIC add up with the network's. Measured in the VM's iptables chain: closed without the attribute, a bare accept
+  with it.
+- Fix (`stage25`): `NIC/SECURITY_GROUPS` and `NIC_DEFAULT/SECURITY_GROUPS` become restricted attributes in `oned.conf`
+  (rolling restart of the three frontends, running VMs untouched). Bob's create with the attribute and `nic-attach` with
+  it are now refused, the plain VM is created. Tenants set security groups per network, as in isolation test 4.
+
 ## Two LANs of one tenant behind one router (2026-12-17)
 
 OpenWrt router with a second network hot-attached to the running VM (`onevm nic-attach`), its own zone with
@@ -131,6 +146,6 @@ were not tried.
 ## Not tested
 
 Redundancy for CHR, OpenWrt and OPNsense; their GUIs/APIs as an automation path; IPv6; OPNsense tuning (vCPUs,
-multiqueue); the security group as a tenant-visible or admin-forced setting (today it is set on the router object by
-an administrator; whether a tenant can strip it from their own router's NIC was not tested). The real uplink: the owner still has to supply
+multiqueue); the security group as a tenant-visible or admin-forced setting (set on the router object by an
+administrator; the tenant-side bypass is closed, see above). The real uplink: the owner still has to supply
 the VM address range, gateway and DHCP information.
